@@ -2,6 +2,7 @@ from job import Job
 from typing import List, Tuple, Dict, Any
 import json
 from openai import AsyncOpenAI
+import os
 import openai
 import asyncio
 
@@ -10,8 +11,15 @@ class JobEvaluator:
     Evaluates Job objects as the final evaluating/filtering layer, selecting the most relevant jobs.
     """
 
-    def __init__(self, jobs: List[Job], model="gpt-5.4", concurrency=3):
-        self.client = AsyncOpenAI()
+    def __init__(self, jobs: List[Job], model="openrouter/free", concurrency=5):
+        self.client = AsyncOpenAI(
+            base_url="https://openrouter.ai/api/v1",
+            api_key=os.getenv("OPENROUTER_API_KEY"),
+            default_headers={
+                "HTTP-Referer": "https://github.com/mightyoctopus/automated-job-search-llm",
+                "X-Title": "Automated Job Search LLM"
+            }
+        )
         self.jobs = jobs
         system_msg, base_user_msg = self.build_base_prompts()
         self.system_msg = system_msg
@@ -106,6 +114,21 @@ class JobEvaluator:
         return system_message, base_user_prompt
 
 
+    def _clean_json_response(self, text: str) -> str:
+        """
+        Strip markdown code blocks and whitespace from the response.
+        """
+        if not text:
+            return ""
+        text = text.strip()
+        if text.startswith("```"):
+            # Remove opening fence
+            text = text.split("\n", 1)[-1] if "\n" in text else text[3:]
+            # Remove closing fence
+            if text.endswith("```"):
+                text = text.rsplit("```", 1)[0]
+        return text.strip()
+
     async def assess_job(self, index, job: Job):
         """
         Evaluates jobs by LLM and assign the final Job attributes based on the LLM's determination
@@ -129,16 +152,21 @@ class JobEvaluator:
                     messages=[
                         {"role": "system", "content": self.system_msg},
                         {"role": "user", "content": dynamic_user_prompt}
-                    ]
+                    ],
+                    timeout=60.0
                 )
 
+                raw_content = response.choices[0].message.content
+                cleaned_content = self._clean_json_response(raw_content)
+
                 try:
-                    parsed_res: Dict[str, Any] = json.loads(response.choices[0].message.content)
-                except json.JSONDecodeError:
-                    print(f"Invalid JSON at job {index}")
+                    parsed_res: Dict[str, Any] = json.loads(cleaned_content)
+                except json.JSONDecodeError as e:
+                    print(f"Invalid JSON at job {index}: {e}")
+                    print(f"Raw content: {raw_content}")
                     job.keep = False
                     job.manual_check_required = True
-                    job.reason = "Invalid JSON response"
+                    job.reason = "Invalid JSON response from LLM"
                     return job
 
                 # Update objects in Job schema (Converted from JSON)
@@ -160,6 +188,12 @@ class JobEvaluator:
                 job.keep = False
                 job.manual_check_required = True
                 job.reason = "Evaluation failed due to a bad request error"
+                return job
+            except openai.APITimeoutError as e:
+                print(f"Request timed out for job {index + 1}: {e}")
+                job.keep = False
+                job.manual_check_required = True
+                job.reason = "Evaluation timed out (OpenRouter free model was too slow)"
                 return job
             except openai.APIError as e:
                 print(f"General OpenAI error: {e}")

@@ -1,4 +1,5 @@
 from typing import List, Tuple, Dict
+import os
 import json
 from openai import OpenAI
 
@@ -14,7 +15,14 @@ class QueryGenerator:
             """.strip()
 
     def __init__(self, num_queries):
-        self.client = OpenAI()
+        self.client = OpenAI(
+            base_url="https://openrouter.ai/api/v1",
+            api_key=os.getenv("OPENROUTER_API_KEY"),
+            default_headers={
+                "HTTP-Referer": "https://github.com/mightyoctopus/automated-job-search-llm",
+                "X-Title": "Automated Job Search LLM"
+            }
+        )
         self.num_queries = num_queries
         self._queries = None # to use cached queries as best as possible (to avoid duplicate LLM calls)
 
@@ -118,7 +126,7 @@ class QueryGenerator:
         try:
             print("LLM is generating the best search queries...")
             response = self.client.chat.completions.create(
-                model="gpt-5-mini",
+                model="openrouter/free",
                 messages=[
                     {"role": "system", "content": self.system_message},
                     {"role": "user", "content": user_msg}
@@ -130,13 +138,30 @@ class QueryGenerator:
 
 
 
+    def _clean_json_response(self, text: str) -> str:
+        """
+        Strip markdown code blocks and whitespace from the response.
+        """
+        if not text:
+            return ""
+        text = text.strip()
+        if text.startswith("```"):
+            # Remove opening fence
+            text = text.split("\n", 1)[-1] if "\n" in text else text[3:]
+            # Remove closing fence
+            if text.endswith("```"):
+                text = text.rsplit("```", 1)[0]
+        return text.strip()
+
     def process_response(self) -> Dict[str, List[str]]:
         """
         load the LLM JSON response and separate each key (ser, exa) for easier process on SerpAPI and Exa individually.
         """
 
         try:
-            llm_res_for_serp = self.generate_queries_by_llm(self.build_serpapi_user_prompt())
+            raw_res_serp = self.generate_queries_by_llm(self.build_serpapi_user_prompt())
+            print(f"DEBUG: Raw SerpAPI LLM Response: {raw_res_serp}")
+            llm_res_for_serp = self._clean_json_response(raw_res_serp)
             serp_queries = json.loads(llm_res_for_serp)
 
             if not isinstance(serp_queries, list):
@@ -145,10 +170,12 @@ class QueryGenerator:
             if not all(isinstance(serp_query, str) for serp_query in serp_queries):
                 raise ValueError("Serp queries must be strings")
         except json.JSONDecodeError as e:
-            raise ValueError(f"Failed to parse LLM JSON response for SerpAPI: {e}\n")
+            raise ValueError(f"Failed to parse LLM JSON response for SerpAPI: {e}\nRaw response: {raw_res_serp}")
 
         try:
-            llm_res_for_exa = self.generate_queries_by_llm(self.build_exa_user_prompt())
+            raw_res_exa = self.generate_queries_by_llm(self.build_exa_user_prompt())
+            print(f"DEBUG: Raw Exa LLM Response: {raw_res_exa}")
+            llm_res_for_exa = self._clean_json_response(raw_res_exa)
             exa_queries = json.loads(llm_res_for_exa)
 
             if not isinstance(exa_queries, list):
@@ -157,7 +184,7 @@ class QueryGenerator:
             if not all(isinstance(exa_query, str) for exa_query in exa_queries):
                 raise ValueError("Exa queries must be strings")
         except json.JSONDecodeError as e:
-            raise ValueError(f"Failed to parse LLM JSON response for Exa: {e}\n")
+            raise ValueError(f"Failed to parse LLM JSON response for Exa: {e}\nRaw response: {raw_res_exa}")
 
         if len(serp_queries) != self.num_queries or len(exa_queries) != self.num_queries:
             raise ValueError(

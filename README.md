@@ -78,8 +78,8 @@ This reduces unnecessary LLM usage and improves efficiency.
 
 The system combines:
 
-* **SerpAPI** → structured search results
-* **Exa API** → semantic and long-tail discovery
+* **Serper.dev** → structured search results
+* **Tavily API** → semantic and long-tail discovery
 
 This improves both precision and coverage.
 
@@ -120,13 +120,12 @@ The evaluation stage uses asynchronous processing with controlled concurrency:
 
 ---
 
-### 8. Practical Output (Google Sheets)
+### 8. Practical Output (Baserow)
 
-Results are exported into structured spreadsheets:
+Results are exported into structured Baserow tables:
 
-* separates valid jobs and manual-review jobs
-* applies consistent formatting
-* enables easy tracking and follow-up
+* separates valid jobs and manual-review jobs via a 'Type' field
+* enables easy tracking and follow-up in a database format
 
 ---
 
@@ -139,7 +138,7 @@ Results are exported into structured spreadsheets:
   Generates search queries using an LLM
 
 * **SearchService**
-  Integrates SerpAPI and Exa for job discovery on the internet
+  Integrates Serper.dev and Tavily for job discovery on the internet
 
 * **DataNormalizer**
   Converts raw results into a unified format
@@ -160,7 +159,7 @@ Results are exported into structured spreadsheets:
   Uses an LLM to evaluate job relevance
 
 * **ExportService**
-  Full automation of exporting results to Google Sheets
+  Full automation of exporting results to Baserow tables
 
 ---
 
@@ -188,13 +187,13 @@ Job:
 
 * Python
 * AsyncIO
-* OpenAI API (gpt-5.4 & gpt-5-mini)
-* SerpAPI
-* Exa API
+* OpenAI-compatible OpenRouter API (Free Models Router: openrouter/free)
+* Serper.dev
+* Tavily API
 * Playwright
 * BeautifulSoup
 * Requests
-* gspread
+* Baserow API
 
 ---
 
@@ -232,10 +231,11 @@ pip install -r requirements.txt
 Create a `.env` file:
 
 ```env
-SERP_API_KEY=
-EXA_API_KEY=
-OPENAI_API_KEY=
-JOB_SHEET_KEY=
+SERPER_API_KEY=
+TAVILY_API_KEY=
+OPENROUTER_API_KEY=
+BASEROW_TOKEN=
+BASEROW_TABLE_ID=
 ```
 
 Run the pipeline:

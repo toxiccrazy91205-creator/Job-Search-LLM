@@ -2,8 +2,7 @@ import os
 from dataclasses import dataclass
 from typing import Optional, List
 from dotenv import load_dotenv
-import serpapi
-from exa_py import Exa
+from tavily import TavilyClient
 import asyncio
 
 from job import Job
@@ -24,12 +23,14 @@ class JobPipeline:
     """
 
     load_dotenv()
-    SERP_API_KEY = os.getenv("SERP_API_KEY")
-    EXA_API_KEY = os.getenv("EXA_API_KEY")
-    JOB_SHEET_KEY = os.getenv("JOB_SHEET_KEY")
+    SERPER_API_KEY = os.getenv("SERPER_API_KEY")
+    TAVILY_API_KEY = os.getenv("TAVILY_API_KEY")
+    BASEROW_TOKEN = os.getenv("BASEROW_TOKEN")
+    BASEROW_TABLE_ID = os.getenv("BASEROW_TABLE_ID")
 
-    def __init__(self, num_queries=3):
+    def __init__(self, num_queries=3, job_limit=50):
         self.num_queries = num_queries
+        self.job_limit = job_limit
 
     async def run(self):
         """
@@ -46,17 +47,20 @@ class JobPipeline:
 
 
         ###========== Web Search APIs Flow ==========###
-        if not self.SERP_API_KEY:
-            raise ValueError("SerpAPI API key not found in the environment variables")
-        if not self.EXA_API_KEY:
-            raise ValueError("Exa API key not found in the environment variables")
+        if not self.SERPER_API_KEY:
+            raise ValueError("Serper API key not found in the environment variables")
+        if not self.TAVILY_API_KEY:
+            raise ValueError("Tavily API key not found in the environment variables")
 
-        serpapi_client = serpapi.Client(api_key=self.SERP_API_KEY)
-        print("SerpAPI has been loaded!")
-        exa_client = Exa(api_key=self.EXA_API_KEY)
-        print("Exa has been loaded!")
+        tavily_client = TavilyClient(api_key=self.TAVILY_API_KEY)
+        print("Tavily client has been loaded!")
 
-        web_search_service = SearchService(serpapi_client, exa_client, serp_queries, exa_queries)
+        web_search_service = SearchService(
+            serper_api_key=self.SERPER_API_KEY,
+            tavily_client=tavily_client,
+            serper_queries=serp_queries,
+            tavily_queries=exa_queries
+        )
         print("Web Search is starting...")
         serp_search_results, exa_search_results = web_search_service.run_web_search()
 
@@ -109,6 +113,11 @@ class JobPipeline:
         # Filter jobs out further to pass them to the final evaluator:
         final_input_jobs = [job for job in all_processed_jobs if job.text and len(job.text.split()) > 80]
 
+        # Apply Job Limit
+        if self.job_limit:
+            print(f"Limiting evaluation to the first {self.job_limit} jobs...")
+            final_input_jobs = final_input_jobs[:self.job_limit]
+
 
 
         ###========== LLM Evaluator ==========###
@@ -124,6 +133,6 @@ class JobPipeline:
 
 
 
-        ###========== Export to Spreadsheet ==========###
-        exporter = ExportService(self.JOB_SHEET_KEY, valid_final_jobs, manual_check_list)
+        ###========== Export to Baserow ==========###
+        exporter = ExportService(self.BASEROW_TOKEN, self.BASEROW_TABLE_ID, valid_final_jobs, manual_check_list)
         exporter.export_jobs()
